@@ -1,5 +1,7 @@
 # Herdr Issues
 
+> This is a fork of [jankeesvw/herdr-issues](https://github.com/jankeesvw/herdr-issues) by Jankees van Woezik, maintained for [Cockpit](https://github.com/rcosteira79/herdr-cockpit). It carries fixes that are not upstream yet, starting with links that did nothing on macOS. It stays under the original MIT license; see [LICENSE](LICENSE).
+
 ![Herdr Issues: GitHub issues right next to your terminals and coding agents](social.png)
 
 A GitHub issues panel for the [Herdr](https://herdr.dev) desktop app. It sits next to Files and Changes in the tab bar, follows the repository of the terminal you're in, and opens issues in a GitHub-style view where you can comment, edit labels, assign yourself, close and reopen.
