@@ -1,3 +1,4 @@
+import { facets, choices, matchingIssues } from "./filters.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { spaces, panes, focused, exec, hc, run, layout, theme, openOverlay, closeOverlay, notify, props, appHome, shared, setShared } from "herdr";
@@ -97,6 +98,7 @@ export default class Issues extends View {
     // Per repo: its open and recently closed issues in full, what other numbers are, and when they were synced.
     this.stores = {}; this.repos = remembered("repos"); this.logins = remembered("logins");
     this.spaceRepos = remembered("spaces"); this.repo = null;
+    this.filters = {}; this.picker = null;
     this.query = ""; this.state = "OPEN"; this.mine = false; this.mentioned = []; this.changedAt = shared("issues.changed")?.at;
     this.input = InputState.new({ placeholder: "Filter issues" });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); cx.notify(); });
@@ -180,7 +182,7 @@ export default class Issues extends View {
   pick(found, space, on) {
     if (found) { this.spaceRepos[space] = { repo: found, on }; localStorage.setItem("spaces", JSON.stringify(this.spaceRepos)); }
     const choice = this.spaceRepos[space] ?? this.guess(space);
-    if ((choice?.repo ?? null) !== this.repo) { this.repo = choice?.repo ?? null; this.mentioned = []; }
+    if ((choice?.repo ?? null) !== this.repo) { this.filters = {}; this.picker = null; this.repo = choice?.repo ?? null; this.mentioned = []; }
     this.repoOn = choice?.on ?? null;
   }
 
@@ -275,10 +277,39 @@ export default class Issues extends View {
   }
 
   shown() {
-    const q = this.query.trim().toLowerCase();
-    return this.issues().filter((i) => i.state === this.state
-      && (!this.mine || i.assignees.some((a) => a.login === this.me))
-      && (!q || `#${i.number} ${i.title}`.toLowerCase().includes(q))).sort(SORTS[sort()].by);
+    return matchingIssues(this.issues(), this).sort(SORTS[sort()].by);
+  }
+
+  filterBar(t, issues) {
+    const kind = this.picker;
+    const values = kind ? choices(issues, kind) : [];
+    const select = (value, cx) => {
+      if (value) this.filters[kind] = value;
+      else delete this.filters[kind];
+      this.picker = null;
+      cx.notify();
+    };
+    return v_flex().flex_none().gap(4)
+      .child(h_flex().gap(4).children(Object.entries(facets).map(([key, title]) => {
+        const value = this.filters[key];
+        return h_flex().id(`issues-filter-${key}`).flex_1().min_w(0).h(24).px(6).gap(3).items_center().rounded(6)
+          .bg(kind === key || value ? t.selected : t.surface).text_color(value ? t.accent : t.muted)
+          .cursor_pointer().hover(s => s.bg(t.hover)).text_size(11)
+          .tooltip(value ? `${title} · ${value}` : title)
+          .on_click((_e, cx) => { this.picker = kind === key ? null : key; cx.notify(); })
+          .child(div().flex_1().min_w(0).truncate().child(value || title))
+          .child(div().flex_none().text_size(9).child(kind === key ? "▲" : "▼"));
+      })))
+      .when(Boolean(kind), e => e.child(v_flex().id(`issues-choices-${kind}`).flex_none()
+        .h(Math.min(144, (values.length + 1) * 24)).overflow_y_scrollbar()
+        .children([null, ...values].map((value, index) => {
+          const label = value ?? `Any ${facets[kind].toLowerCase()}`;
+          return h_flex().id(`issues-choice-${kind}-${index}`).flex_none().h(24).px(8).items_center()
+            .rounded(5).cursor_pointer().hover(s => s.bg(t.hover)).text_size(12).tooltip(label)
+            .on_click((_e, cx) => select(value, cx))
+            .child(div().w(18).text_color(t.accent).child((this.filters[kind] ?? null) === value ? "✓" : ""))
+            .child(div().flex_1().min_w(0).truncate().child(label));
+        }))));
   }
 
   row(i, t, where = "issue") {
@@ -333,9 +364,12 @@ export default class Issues extends View {
     if (changed?.at && changed.at !== this.changedAt) { this.changedAt = changed.at; this.changed(changed, cx); }
 
     const all = this.issues(), list = this.shown(), cached = Boolean(this.stores[this.repo]?.synced);
+    // Terminal references carry only a number, title and state. Keep them
+    // separate from the filtered list until the user clears the facets.
+    const mentioned = Object.keys(this.filters).length ? [] : this.mentioned;
     const open = all.filter((i) => i.state === "OPEN").length, closed = all.length - open;
     const empty = this.error || (!cached ? "Loading issues…"
-      : this.query.trim() ? "No issues match"
+      : this.query.trim() || Object.keys(this.filters).length ? "No issues match"
       : this.mine ? `No ${this.state === "OPEN" ? "open" : "closed"} issues assigned to you`
       : `No ${this.state === "OPEN" ? "open" : "closed"} issues`);
     const panel = v_flex().id("issues").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13);
@@ -370,11 +404,12 @@ export default class Issues extends View {
           .child(div().flex_1())
           .child(h_flex().flex_none().p(2).gap(2).rounded(8).border_1().border_color(t.border)
             .child(this.segment("filter-all", "All", !this.mine, t, (_e, cx) => { this.mine = false; cx.notify(); }))
-            .child(this.segment("filter-mine", "Mine", this.mine, t, (_e, cx) => { this.mine = true; cx.notify(); })))))
+            .child(this.segment("filter-mine", "Mine", this.mine, t, (_e, cx) => { this.mine = true; cx.notify(); }))))
+        .child(this.filterBar(t, all)))
       .child(v_flex().id("issues-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(1)
         .when(Boolean(this.error) && list.length > 0, (e) => e.child(div().px(10).py(4).text_size(11).text_color(t.ansi1).child(this.error)))
-        .when(this.mentioned.length > 0, (e) => e.child(this.heading("In this terminal", t))
-          .children(this.mentioned.map((i) => this.row(i, t, "mentioned")))
+        .when(mentioned.length > 0, (e) => e.child(this.heading("In this terminal", t))
+          .children(mentioned.map((i) => this.row(i, t, "mentioned")))
           .child(this.heading(`${this.state === "OPEN" ? "Open" : "Closed"} issues${this.mine ? " assigned to you" : ""}`, t)))
         .children(list.map((i) => this.row(i, t)))
         .when(!list.length, (e) => e.child(div().px(16).py(28).text_size(12).text_center().text_color(this.error ? t.ansi1 : t.dim).child(empty))));

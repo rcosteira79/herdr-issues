@@ -6,6 +6,8 @@
 
 A GitHub issues panel for the [Herdr](https://herdr.dev) desktop app. It sits next to Files and Changes in the tab bar, follows the repository of the terminal you're in, and opens issues in a GitHub-style view where you can comment, edit labels, assign yourself, close and reopen.
 
+Use **Author**, **Label** and **Assignee** to narrow the cached list. Combine them with search, Open or Closed, and Mine. Choose **Any** in a menu to clear that filter. Changing repositories clears all three.
+
 ![Issues panel](preview.png)
 
 - **Follows your focus.** The panel shows the issues of the GitHub repository of the focused terminal. Each space remembers its own repository, so a terminal outside any repository keeps showing that one.
