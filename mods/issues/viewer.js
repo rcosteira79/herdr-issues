@@ -28,13 +28,16 @@ export function ago(iso) {
 }
 
 export function openUrl(url) {
+  const platform = window()?.platform;
   // Windows has neither xdg-open nor open: explorer opens a link in the default
   // browser and a file in its app, given the path with backslashes.
-  if (window()?.platform === "windows") {
+  if (platform === "windows") {
     exec("explorer.exe", [/^[a-z][a-z\d+.-]+:/i.test(url) ? url : url.replace(/\//g, "\\")]).catch(() => null);
     return;
   }
-  exec("sh", ["-c", 'xdg-open "$1" >/dev/null 2>&1 &', "sh", url]).catch(() => exec("open", [url]).catch(() => null));
+  // Pick the opener by platform: a backgrounded `sh -c 'xdg-open … &'` always
+  // exits 0, so on macOS, which has no xdg-open, it never fell back to open.
+  exec(platform === "macos" ? "open" : "xdg-open", [url]).catch(() => null);
 }
 
 // #123 and owner/repo#123 outside code become links, as on GitHub.
